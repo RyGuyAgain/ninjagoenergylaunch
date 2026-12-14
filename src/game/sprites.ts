@@ -5,7 +5,10 @@ export type SpriteKey =
   | 'monster-ice'
   | 'monster-earth'
   | 'monster-acid'
-  | 'monster-mutation';
+  | 'monster-mutation'
+  | 'launcher-spinner'
+  | 'launcher-cannon'
+  | 'launcher-catapult';
 
 const SPRITE_PATHS: Record<SpriteKey, string> = {
   'golden-lloyd': './sprites/golden-lloyd.png',
@@ -15,6 +18,9 @@ const SPRITE_PATHS: Record<SpriteKey, string> = {
   'monster-earth': './sprites/monster-earth.png',
   'monster-acid': './sprites/monster-acid.png',
   'monster-mutation': './sprites/monster-mutation.png',
+  'launcher-spinner': './sprites/launcher-spinner.png',
+  'launcher-cannon': './sprites/launcher-cannon.png',
+  'launcher-catapult': './sprites/launcher-catapult.png',
 };
 
 export class SpriteAtlas {

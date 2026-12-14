@@ -31,6 +31,13 @@ describe('Ninjago: Energy Launch — MVP Requirements & Levels', () => {
     expect(xmas.monsters.every((m) => m.santaHat === true)).toBe(true);
   });
 
+  it('varies across all 3 custom LEGO launchers (spinner, cannon, catapult)', () => {
+    const launchers = new Set(LEVELS.map((l) => l.launcher));
+    expect(launchers.has('spinner')).toBe(true);
+    expect(launchers.has('cannon')).toBe(true);
+    expect(launchers.has('catapult')).toBe(true);
+  });
+
   it('uses only Elemental Monsters from the show as enemies', () => {
     const allowed = new Set(['fire', 'ice', 'earth', 'acid', 'mutation']);
     for (const level of LEVELS) {

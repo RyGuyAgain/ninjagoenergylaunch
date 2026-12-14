@@ -1,7 +1,9 @@
-import type { BlockMaterial, NinjaType, SpinjitzuMoveId } from './types';
+import type { BlockMaterial, LauncherStyle, NinjaType, SpinjitzuMoveId } from './types';
 
 class SoundEngine {
   private ctx: AudioContext | null = null;
+  private voiceBuffers = new Map<NinjaType, AudioBuffer>();
+  private voicesLoading = false;
   public muted = false;
 
   private ensureContext(): AudioContext | null {
@@ -21,49 +23,177 @@ class SoundEngine {
     return this.ctx;
   }
 
+  async preloadVoices(): Promise<void> {
+    if (this.voicesLoading || this.voiceBuffers.size >= 2 || typeof fetch === 'undefined') {
+      return;
+    }
+    this.voicesLoading = true;
+    const entries: Array<[NinjaType, string]> = [
+      ['golden-lloyd', './audio/lloyd-ninjago.mp3'],
+      ['arin', './audio/arin-ninjago.mp3'],
+    ];
+
+    const ctx = this.ensureContext();
+    if (!ctx) {
+      this.voicesLoading = false;
+      return;
+    }
+
+    await Promise.all(
+      entries.map(async ([ninja, url]) => {
+        try {
+          const resp = await fetch(url);
+          if (!resp.ok) return;
+          const arr = await resp.arrayBuffer();
+          const buf = await ctx.decodeAudioData(arr);
+          this.voiceBuffers.set(ninja, buf);
+        } catch {
+          // Graceful fallback to SpeechSynthesis if offline/unsupported
+        }
+      })
+    );
+    this.voicesLoading = false;
+  }
+
   toggleMute(): boolean {
     this.muted = !this.muted;
     return this.muted;
   }
 
-  playStretch(ratio: number): void {
+  playStretch(ratio: number, launcher: LauncherStyle = 'spinner'): void {
     const ctx = this.ensureContext();
     if (!ctx) return;
     const now = ctx.currentTime;
     const osc = ctx.createOscillator();
     const gain = ctx.createGain();
-    osc.type = 'triangle';
-    osc.frequency.setValueAtTime(140 + ratio * 220, now);
-    gain.gain.setValueAtTime(0.03, now);
-    gain.gain.exponentialRampToValueAtTime(0.001, now + 0.05);
+    if (launcher === 'spinner') {
+      // Ripcord gear ratchet click!
+      osc.type = 'square';
+      osc.frequency.setValueAtTime(220 + ratio * 340, now);
+      gain.gain.setValueAtTime(0.028, now);
+      gain.gain.exponentialRampToValueAtTime(0.001, now + 0.04);
+    } else if (launcher === 'cannon') {
+      // Energy core charge hum
+      osc.type = 'sine';
+      osc.frequency.setValueAtTime(160 + ratio * 280, now);
+      gain.gain.setValueAtTime(0.04, now);
+      gain.gain.exponentialRampToValueAtTime(0.001, now + 0.07);
+    } else {
+      // Catapult timber crank creak
+      osc.type = 'triangle';
+      osc.frequency.setValueAtTime(110 + ratio * 160, now);
+      gain.gain.setValueAtTime(0.045, now);
+      gain.gain.exponentialRampToValueAtTime(0.001, now + 0.06);
+    }
     osc.connect(gain).connect(ctx.destination);
     osc.start(now);
-    osc.stop(now + 0.055);
+    osc.stop(now + 0.08);
   }
 
-  playLaunch(ninja: NinjaType): void {
+  playNinjaGoShout(ninja: NinjaType): void {
+    if (this.muted) return;
+    const ctx = this.ensureContext();
+    if (ctx) {
+      const buf = this.voiceBuffers.get(ninja);
+      if (buf) {
+        const now = ctx.currentTime;
+        const src = ctx.createBufferSource();
+        src.buffer = buf;
+        src.playbackRate.value = ninja === 'arin' ? 1.07 : 1.02;
+
+        // Slight energetic presence boost + subtle slapback echo so it punches above the music
+        const eq = ctx.createBiquadFilter();
+        eq.type = 'peaking';
+        eq.frequency.value = 2600;
+        eq.gain.value = 5.5;
+
+        const gain = ctx.createGain();
+        gain.gain.value = 1.35;
+
+        src.connect(eq).connect(gain).connect(ctx.destination);
+        src.start(now);
+
+        // Quick 80ms heroic echo
+        const echoSrc = ctx.createBufferSource();
+        echoSrc.buffer = buf;
+        echoSrc.playbackRate.value = src.playbackRate.value;
+        const echoGain = ctx.createGain();
+        echoGain.gain.value = 0.24;
+        echoSrc.connect(echoGain).connect(ctx.destination);
+        echoSrc.start(now + 0.085);
+        return;
+      } else {
+        // Trigger background load for next shot & fall back immediately for this shot
+        void this.preloadVoices();
+      }
+    }
+
+    // Fallback: Web Speech API if buffer wasn't decoded yet
+    if (typeof window !== 'undefined' && 'speechSynthesis' in window) {
+      try {
+        window.speechSynthesis.cancel();
+        const utter = new SpeechSynthesisUtterance('Ninja, Go!');
+        utter.rate = ninja === 'arin' ? 1.32 : 1.2;
+        utter.pitch = ninja === 'arin' ? 1.45 : 1.15;
+        utter.volume = 1;
+        window.speechSynthesis.speak(utter);
+      } catch {
+        // Ignore speech API errors
+      }
+    }
+  }
+
+  playLaunch(ninja: NinjaType, launcher: LauncherStyle = 'spinner'): void {
     const ctx = this.ensureContext();
     if (!ctx) return;
     const now = ctx.currentTime;
 
-    // Elastic energy snap + Spinjitzu whoosh
-    const osc = ctx.createOscillator();
-    const gain = ctx.createGain();
-    osc.type = ninja === 'golden-lloyd' ? 'sine' : 'sawtooth';
-    const base = ninja === 'golden-lloyd' ? 280 : 220;
-    osc.frequency.setValueAtTime(base, now);
-    osc.frequency.exponentialRampToValueAtTime(base * 2.8, now + 0.14);
-    osc.frequency.exponentialRampToValueAtTime(base * 0.9, now + 0.34);
+    // 1. Shout "NINJA-GO!!" immediately!
+    this.playNinjaGoShout(ninja);
 
-    gain.gain.setValueAtTime(0.16, now);
-    gain.gain.exponentialRampToValueAtTime(0.001, now + 0.36);
-
-    osc.connect(gain).connect(ctx.destination);
-    osc.start(now);
-    osc.stop(now + 0.37);
-
-    // Subtle wind noise
-    this.playNoiseBurst(0.24, 900, 0.08);
+    // 2. Launcher-specific mechanical launch SFX
+    if (launcher === 'cannon') {
+      // Destiny's Bounty Dragon Energy Cannon Boom!
+      const boom = ctx.createOscillator();
+      const bGain = ctx.createGain();
+      boom.type = 'sine';
+      boom.frequency.setValueAtTime(190, now);
+      boom.frequency.exponentialRampToValueAtTime(34, now + 0.34);
+      bGain.gain.setValueAtTime(0.32, now);
+      bGain.gain.exponentialRampToValueAtTime(0.001, now + 0.36);
+      boom.connect(bGain).connect(ctx.destination);
+      boom.start(now);
+      boom.stop(now + 0.38);
+      this.playNoiseBurst(0.28, 700, 0.2);
+    } else if (launcher === 'catapult') {
+      // Heavy Golden Dragon Catapult whip-snap!
+      const twang = ctx.createOscillator();
+      const tGain = ctx.createGain();
+      twang.type = 'sawtooth';
+      twang.frequency.setValueAtTime(140, now);
+      twang.frequency.exponentialRampToValueAtTime(420, now + 0.09);
+      twang.frequency.exponentialRampToValueAtTime(120, now + 0.28);
+      tGain.gain.setValueAtTime(0.18, now);
+      tGain.gain.exponentialRampToValueAtTime(0.001, now + 0.3);
+      twang.connect(tGain).connect(ctx.destination);
+      twang.start(now);
+      twang.stop(now + 0.32);
+      this.playNoiseBurst(0.22, 1100, 0.12);
+    } else {
+      // LEGO Spinjitzu Ripcord zip-whirrr!
+      const zip = ctx.createOscillator();
+      const zGain = ctx.createGain();
+      zip.type = 'sawtooth';
+      zip.frequency.setValueAtTime(280, now);
+      zip.frequency.exponentialRampToValueAtTime(1080, now + 0.16);
+      zip.frequency.exponentialRampToValueAtTime(380, now + 0.34);
+      zGain.gain.setValueAtTime(0.14, now);
+      zGain.gain.exponentialRampToValueAtTime(0.001, now + 0.36);
+      zip.connect(zGain).connect(ctx.destination);
+      zip.start(now);
+      zip.stop(now + 0.38);
+      this.playNoiseBurst(0.25, 1400, 0.11);
+    }
   }
 
   playAbility(ninja: NinjaType, move?: SpinjitzuMoveId): void {
@@ -72,7 +202,6 @@ class SoundEngine {
     const now = ctx.currentTime;
 
     if (move === 'dragon-cyclone' || move === 'tornado-whirl') {
-      // Swirling Spinjitzu Tornado Cyclone whoosh + rising harmonic vortex!
       const freqs = ninja === 'golden-lloyd' ? [392, 587.33, 783.99] : [329.63, 493.88, 659.25];
       freqs.forEach((f, idx) => {
         const osc = ctx.createOscillator();
@@ -92,7 +221,6 @@ class SoundEngine {
     }
 
     if (move === 'rising-dragon') {
-      // High dragon shriek dropping into a heavy meteor dive whistle!
       const osc = ctx.createOscillator();
       const gain = ctx.createGain();
       osc.type = 'sawtooth';
@@ -108,7 +236,6 @@ class SoundEngine {
     }
 
     if (move === 'spinjitzu-scatter') {
-      // Crisp metallic triple-katana slice chime!
       [880, 1174.66, 1567.98].forEach((f, i) => {
         const osc = ctx.createOscillator();
         const gain = ctx.createGain();
@@ -126,7 +253,6 @@ class SoundEngine {
     }
 
     if (ninja === 'golden-lloyd') {
-      // Radiant golden Source Energy pulse + chime chord
       const freqs = [523.25, 659.25, 783.99, 1046.5];
       freqs.forEach((f, idx) => {
         const osc = ctx.createOscillator();
@@ -151,7 +277,6 @@ class SoundEngine {
       sub.start(now);
       sub.stop(now + 0.44);
     } else {
-      // Arin Object Spinjitzu turbo surge!
       const osc = ctx.createOscillator();
       const gain = ctx.createGain();
       osc.type = 'sawtooth';
@@ -249,7 +374,6 @@ class SoundEngine {
     const ctx = this.ensureContext();
     if (!ctx) return;
     const now = ctx.currentTime;
-    // Temple gong + heroic pentatonic fanfare (or jingle chime for Christmas!)
     const notes = isChristmas
       ? [659.25, 659.25, 659.25, 783.99, 1046.5]
       : [392.0, 493.88, 587.33, 783.99, 987.77];

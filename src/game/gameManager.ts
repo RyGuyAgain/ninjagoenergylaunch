@@ -3,6 +3,7 @@ import { sound } from './audio';
 import { Camera } from './camera';
 import {
   FIXED_DT,
+  GROUND_Y,
   LAUNCHER_X,
   LAUNCHER_Y,
   MATERIAL_CONFIGS,
@@ -15,6 +16,7 @@ import {
   UNUSED_NINJA_BONUS,
 } from './constants';
 import { clampPullPoint, computeLaunchVector, predictTrajectory } from './launcher';
+import { music } from './music';
 import { EffectsManager } from './particles';
 import { PhysicsWorld } from './physics';
 import { GameRenderer } from './renderer';
@@ -36,6 +38,7 @@ export interface HudSnapshot {
   canTriggerAbility: boolean;
   abilityUsed: boolean;
   muted: boolean;
+  musicEnabled: boolean;
   saveData: SaveData;
 }
 
@@ -66,10 +69,13 @@ export class GameManager {
   private lastPanX = 0;
   private lastStretchSoundRatio = 0;
   private pullPoint: { x: number; y: number } | null = null;
+  private launchFlashTimer = 0;
+  private lastLaunchAngle = -0.42;
   private trajectoryDots: Array<{ x: number; y: number }> = [];
   private activeTrail: TrailPoint[] = [];
   private previousTrail: TrailPoint[] = [];
   private trailTimer = 0;
+  private audioUnlocked = false;
 
   // Timers
   private rafId = 0;
@@ -205,8 +211,10 @@ export class GameManager {
   }
 
   startLevel(levelId: number): void {
+    this.unlockAudio();
     const found = LEVELS.find((l) => l.id === levelId) ?? LEVELS[0];
     this.currentLevel = found;
+    music.setTheme(found.theme === 'christmas' ? 'christmas' : 'ninjago');
     this.physics.loadLevel(found);
     this.effects.clear();
     this.camera.setWorldWidth(found.worldWidth);
@@ -221,6 +229,8 @@ export class GameManager {
 
     this.isAiming = false;
     this.pullPoint = null;
+    this.launchFlashTimer = 0;
+    this.lastLaunchAngle = -0.42;
     this.trajectoryDots = [];
     this.activeTrail = [];
     this.previousTrail = [];
@@ -228,7 +238,7 @@ export class GameManager {
     this.settleQuietMs = 0;
     this.victoryDelayMs = 0;
 
-    // Start intro pan showing the enemy fortress before gliding to the Energy Launcher
+    // Start intro pan showing the enemy fortress before gliding to the LEGO Launcher
     const fortressCenter = this.computeFortressCenterX(found);
     this.camera.focusOn(fortressCenter, 0.84, true);
     this.phase = 'intro-pan';
@@ -245,9 +255,41 @@ export class GameManager {
   }
 
   toggleMute(): boolean {
+    this.unlockAudio();
     const muted = sound.toggleMute();
     this.emitHud();
     return muted;
+  }
+
+  toggleMusic(): boolean {
+    this.unlockAudio();
+    const enabled = music.toggle();
+    this.emitHud();
+    return enabled;
+  }
+
+  unlockAudio(): void {
+    if (!this.audioUnlocked) {
+      this.audioUnlocked = true;
+      music.start();
+    }
+    void sound.preloadVoices();
+  }
+
+  private getLaunchOrigin(aimAngle: number): { x: number; y: number } {
+    const style = this.currentLevel?.launcher ?? 'spinner';
+    if (style === 'cannon') {
+      const clamped = Math.max(-1.22, Math.min(0.28, aimAngle));
+      return {
+        x: LAUNCHER_X - 24 + Math.cos(clamped) * 116,
+        y: GROUND_Y - 82 + Math.sin(clamped) * 116,
+      };
+    }
+    if (style === 'catapult') {
+      return { x: LAUNCHER_X + 6, y: LAUNCHER_Y - 12 };
+    }
+    // Spinjitzu Spinner Pod center cradle
+    return { x: LAUNCHER_X, y: GROUND_Y - 104 };
   }
 
   resetCameraView(): void {
@@ -364,6 +406,7 @@ export class GameManager {
   }
 
   private onPointerDown(e: PointerEvent): void {
+    this.unlockAudio();
     if (this.phase === 'menu' || this.phase === 'level-select' || this.phase === 'victory' || this.phase === 'defeat') {
       return;
     }
@@ -389,8 +432,8 @@ export class GameManager {
     }
 
     if (this.phase === 'aiming' && this.activeNinja) {
-      const distToLauncher = Math.hypot(pt.wx - LAUNCHER_X, pt.wy - LAUNCHER_Y);
-      if (distToLauncher <= 115) {
+      const distToLauncher = Math.hypot(pt.wx - LAUNCHER_X, pt.wy - (LAUNCHER_Y + 35));
+      if (distToLauncher <= 155) {
         this.isAiming = true;
         this.lastStretchSoundRatio = 0;
         this.updatePull(pt.wx, pt.wy);
@@ -426,11 +469,24 @@ export class GameManager {
       const launch = computeLaunchVector(this.pullPoint.x, this.pullPoint.y);
       if (launch) {
         const ninja = this.activeNinja;
+        const aimAngle = Math.atan2(launch.vy, launch.vx);
+        const origin = this.getLaunchOrigin(aimAngle);
+        const cfg = NINJA_CONFIGS[ninja];
+
         this.previousTrail = this.activeTrail;
         this.activeTrail = [];
         this.trailTimer = 0;
-        this.physics.launchProjectile(ninja, launch.pullX, launch.pullY, launch.vx, launch.vy);
-        sound.playLaunch(ninja);
+        this.launchFlashTimer = 0.45;
+        this.lastLaunchAngle = aimAngle;
+
+        this.physics.launchProjectile(ninja, origin.x, origin.y, launch.vx, launch.vy);
+        sound.playLaunch(ninja, this.currentLevel.launcher);
+        this.effects.spawnElementalBurst(origin.x, origin.y, cfg.primaryColor, cfg.secondaryColor, 20);
+        this.effects.addFloatingText(origin.x + 12, origin.y - 46, 'NINJA-GO!!', cfg.primaryColor, 1.35);
+        if (this.currentLevel.launcher === 'cannon') {
+          this.effects.addShake(6, 0.18);
+        }
+
         this.phase = 'flying';
         this.phaseTimerMs = 0;
         this.settleQuietMs = 0;
@@ -448,12 +504,14 @@ export class GameManager {
     const clamped = clampPullPoint(wx, wy);
     this.pullPoint = { x: clamped.x, y: clamped.y };
     if (Math.abs(clamped.ratio - this.lastStretchSoundRatio) > 0.14) {
-      sound.playStretch(clamped.ratio);
+      sound.playStretch(clamped.ratio, this.currentLevel.launcher);
       this.lastStretchSoundRatio = clamped.ratio;
     }
     const launch = computeLaunchVector(clamped.x, clamped.y);
     if (launch) {
-      this.trajectoryDots = predictTrajectory(launch.pullX, launch.pullY, launch.vx, launch.vy, 24, 3);
+      const aimAngle = Math.atan2(launch.vy, launch.vx);
+      const origin = this.getLaunchOrigin(aimAngle);
+      this.trajectoryDots = predictTrajectory(origin.x, origin.y, launch.vx, launch.vy, 24, 3);
     } else {
       this.trajectoryDots = [];
     }
@@ -477,6 +535,9 @@ export class GameManager {
     }
 
     this.effects.update(rawDt / 1000);
+    if (this.launchFlashTimer > 0) {
+      this.launchFlashTimer = Math.max(0, this.launchFlashTimer - rawDt / 1000);
+    }
     this.camera.update(rawDt / 1000);
 
     this.renderer.render(this.ctx, {
@@ -489,6 +550,8 @@ export class GameManager {
       activeNinja: this.activeNinja,
       isAiming: this.isAiming,
       pullPoint: this.pullPoint,
+      launchFlashTimer: this.launchFlashTimer,
+      lastLaunchAngle: this.lastLaunchAngle,
       trajectoryDots: this.trajectoryDots,
       activeTrail: this.activeTrail,
       previousTrail: this.previousTrail,
@@ -640,6 +703,7 @@ export class GameManager {
       canTriggerAbility: this.phase === 'flying' && this.physics.canTriggerAbility(),
       abilityUsed: Boolean(this.physics.projectile?.abilityUsed),
       muted: sound.muted,
+      musicEnabled: music.enabled,
       saveData: this.saveData,
     });
   }

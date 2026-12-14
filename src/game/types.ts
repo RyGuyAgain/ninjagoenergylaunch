@@ -20,6 +20,8 @@ export type BlockMaterial =
   | 'iceblock'
   | 'boulder';
 
+export type LauncherStyle = 'spinner' | 'cannon' | 'catapult';
+
 export type RealmTheme =
   | 'monastery'
   | 'caves'
@@ -59,6 +61,7 @@ export interface LevelDef {
   name: string;
   subtitle: string;
   theme: RealmTheme;
+  launcher: LauncherStyle;
   worldWidth: number;
   ninjas: NinjaType[];
   blocks: BlockSpec[];

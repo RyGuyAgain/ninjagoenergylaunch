@@ -3,6 +3,7 @@ import {
   LAUNCHER_X,
   LAUNCHER_Y,
   MATERIAL_CONFIGS,
+  MAX_PULL_RADIUS,
   MONSTER_CONFIGS,
   NINJA_CONFIGS,
   WORLD_HEIGHT,
@@ -17,7 +18,7 @@ import type {
   SubProjectileEntity,
 } from './physics';
 import type { SpriteAtlas } from './sprites';
-import type { NinjaType, RealmTheme, TrailPoint } from './types';
+import type { LauncherStyle, NinjaType, RealmTheme, TrailPoint } from './types';
 
 export interface RenderState {
   physics: PhysicsWorld;
@@ -29,6 +30,8 @@ export interface RenderState {
   activeNinja: NinjaType | null;
   isAiming: boolean;
   pullPoint: { x: number; y: number } | null;
+  launchFlashTimer: number;
+  lastLaunchAngle: number;
   trajectoryDots: Array<{ x: number; y: number }>;
   activeTrail: TrailPoint[];
   previousTrail: TrailPoint[];
@@ -92,8 +95,9 @@ export class GameRenderer {
     this.drawTrail(ctx, state.previousTrail, 0.36);
     this.drawTrail(ctx, state.activeTrail, 0.85);
 
-    // 6. Energy Launcher (back fork & back energy band)
-    this.drawLauncherBack(ctx, state, theme, timeSec);
+    // 6. Custom LEGO Ninjago Launcher (Spinner Pod / Dragon Cannon / Golden Catapult)
+    const launcherStyle: LauncherStyle = physics.level?.launcher ?? 'spinner';
+    this.drawLauncherBack(ctx, state, launcherStyle, theme, timeSec);
 
     // 7. Waiting Ninja Queue
     this.drawNinjaQueue(ctx, state.ninjaQueue, state.sprites, timeSec);
@@ -103,12 +107,11 @@ export class GameRenderer {
       if (state.isAiming && state.trajectoryDots.length > 0) {
         this.drawTrajectoryPreview(ctx, state.trajectoryDots, state.activeNinja);
       }
-      const pos = state.pullPoint ?? { x: LAUNCHER_X, y: LAUNCHER_Y };
-      this.drawLoadedNinja(ctx, state.activeNinja, pos.x, pos.y, state.sprites, timeSec, state.isAiming);
+      this.drawLoadedNinjaInLauncher(ctx, state, launcherStyle, timeSec);
     }
 
-    // 9. Energy Launcher Front Fork & Front Energy Band
-    this.drawLauncherFront(ctx, state, theme, timeSec);
+    // 9. Launcher Foreground Layer (Muzzle Flash / Catapult Frame / Ripcord Handle)
+    this.drawLauncherFront(ctx, state, launcherStyle, theme, timeSec);
 
     // 10. Destructible Blocks
     for (const block of physics.blocks) {
@@ -608,119 +611,421 @@ export class GameRenderer {
     ctx.restore();
   }
 
+  private getPullMetrics(state: RenderState): { ratio: number; aimAngle: number } {
+    if (state.isAiming && state.pullPoint) {
+      const dx = LAUNCHER_X - state.pullPoint.x;
+      const dy = LAUNCHER_Y - state.pullPoint.y;
+      const dist = Math.hypot(dx, dy);
+      const ratio = Math.min(1, dist / MAX_PULL_RADIUS);
+      const aimAngle = dist > 8 ? Math.atan2(dy, dx) : -0.45;
+      return { ratio, aimAngle };
+    }
+    return {
+      ratio: 0,
+      aimAngle: state.launchFlashTimer > 0 ? state.lastLaunchAngle : -0.42,
+    };
+  }
+
+  private getCatapultCupPos(state: RenderState): { x: number; y: number; armAngle: number; pivotX: number; pivotY: number } {
+    const pivotX = LAUNCHER_X - 4;
+    const pivotY = GROUND_Y - 102;
+    const armLen = 96;
+    const { ratio } = this.getPullMetrics(state);
+    let armAngle = -2.25 - ratio * 0.72; // cranks further back as you pull
+    if (state.launchFlashTimer > 0) {
+      // Snaps rapidly forward right after release!
+      const snap = Math.min(1, (0.45 - state.launchFlashTimer) * 7);
+      armAngle = -2.6 + snap * 1.95;
+    }
+    return {
+      pivotX,
+      pivotY,
+      armAngle,
+      x: pivotX + Math.cos(armAngle) * armLen,
+      y: pivotY + Math.sin(armAngle) * armLen,
+    };
+  }
+
   private drawLauncherBack(
     ctx: CanvasRenderingContext2D,
     state: RenderState,
+    style: LauncherStyle,
     theme: RealmTheme,
     timeSec: number
   ): void {
+    const { ratio } = this.getPullMetrics(state);
+    const activeCfg = state.activeNinja ? NINJA_CONFIGS[state.activeNinja] : NINJA_CONFIGS['golden-lloyd'];
+
     ctx.save();
-    // Base pedestal
-    ctx.fillStyle = '#5B1A18';
-    ctx.strokeStyle = '#D97706';
-    ctx.lineWidth = 3;
-    ctx.beginPath();
-    ctx.roundRect(LAUNCHER_X - 38, GROUND_Y - 22, 76, 22, [8, 8, 2, 2]);
-    ctx.fill();
-    ctx.stroke();
+    if (style === 'spinner') {
+      // Subtle Monastery Stone Plinth beneath the LEGO Spinjitzu Spinner Pod
+      ctx.fillStyle = theme === 'christmas' ? '#CBD5E1' : '#334155';
+      ctx.strokeStyle = '#0F172A';
+      ctx.lineWidth = 2.5;
+      ctx.beginPath();
+      ctx.roundRect(LAUNCHER_X - 96, GROUND_Y - 18, 192, 18, [8, 8, 2, 2]);
+      ctx.fill();
+      ctx.stroke();
 
-    // Golden center pillar
-    const pillarGrad = ctx.createLinearGradient(LAUNCHER_X - 14, 0, LAUNCHER_X + 14, 0);
-    pillarGrad.addColorStop(0, '#92400E');
-    pillarGrad.addColorStop(0.5, '#F59E0B');
-    pillarGrad.addColorStop(1, '#78350F');
-    ctx.fillStyle = pillarGrad;
-    ctx.fillRect(LAUNCHER_X - 11, LAUNCHER_Y + 26, 22, GROUND_Y - (LAUNCHER_Y + 46));
-
-    // Back dragon prong
-    ctx.strokeStyle = '#B45309';
-    ctx.lineWidth = 13;
-    ctx.lineCap = 'round';
-    ctx.beginPath();
-    ctx.moveTo(LAUNCHER_X + 2, LAUNCHER_Y + 34);
-    ctx.quadraticCurveTo(LAUNCHER_X + 24, LAUNCHER_Y + 14, LAUNCHER_X + 19, LAUNCHER_Y - 14);
-    ctx.stroke();
-
-    // Glowing crystal node on back prong
-    ctx.fillStyle = theme === 'christmas' ? '#22C55E' : '#38BDF8';
-    ctx.beginPath();
-    ctx.arc(LAUNCHER_X + 19, LAUNCHER_Y - 14, 7, 0, Math.PI * 2);
-    ctx.fill();
-
-    // Back elastic elemental energy tether
-    if (state.isAiming && state.pullPoint && state.activeNinja) {
-      const cfg = NINJA_CONFIGS[state.activeNinja];
-      this.drawEnergyBand(
-        ctx,
-        LAUNCHER_X + 19,
-        LAUNCHER_Y - 14,
-        state.pullPoint.x,
-        state.pullPoint.y,
-        cfg.primaryColor,
-        cfg.secondaryColor,
-        timeSec
+      // Glowing elemental charging pillar rising out of the Spinner Pod!
+      const glowAlpha = state.isAiming ? 0.35 + ratio * 0.45 : 0.22;
+      const g = ctx.createRadialGradient(
+        LAUNCHER_X,
+        GROUND_Y - 76,
+        10,
+        LAUNCHER_X,
+        GROUND_Y - 76,
+        74 + ratio * 38
       );
+      g.addColorStop(0, activeCfg.primaryColor);
+      g.addColorStop(0.55, `${activeCfg.secondaryColor}55`);
+      g.addColorStop(1, 'rgba(0,0,0,0)');
+      ctx.globalAlpha = glowAlpha;
+      ctx.fillStyle = g;
+      ctx.beginPath();
+      ctx.arc(LAUNCHER_X, GROUND_Y - 76, 74 + ratio * 38, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.globalAlpha = 1;
+
+      // Draw glossy LEGO Spinjitzu Ripcord Spinner Pod sprite!
+      this.drawSpriteCentered(ctx, state.sprites, 'launcher-spinner', LAUNCHER_X, GROUND_Y - 66, 184, 134, 0);
+
+      // Animated Ripcord extending from the Spinner's rear gear slot to pullPoint!
+      if (state.isAiming && state.pullPoint) {
+        const slotX = LAUNCHER_X - 66;
+        const slotY = GROUND_Y - 74;
+        const px = state.pullPoint.x;
+        const py = state.pullPoint.y;
+
+        // Ripcord energy sheath
+        ctx.strokeStyle = activeCfg.primaryColor;
+        ctx.lineWidth = 9;
+        ctx.lineCap = 'round';
+        ctx.globalAlpha = 0.45;
+        ctx.beginPath();
+        ctx.moveTo(slotX, slotY);
+        ctx.lineTo(px, py);
+        ctx.stroke();
+
+        // Toothed LEGO plastic ripcord strip
+        ctx.globalAlpha = 1;
+        ctx.strokeStyle = '#FACC15';
+        ctx.lineWidth = 4.5;
+        ctx.setLineDash([7, 5]);
+        ctx.beginPath();
+        ctx.moveTo(slotX, slotY);
+        ctx.lineTo(px, py);
+        ctx.stroke();
+        ctx.setLineDash([]);
+      }
+    } else if (style === 'cannon') {
+      // Destiny's Bounty Naval Dragon Cannon Wooden & Gold Carriage (behind barrel)
+      const cx = LAUNCHER_X - 24;
+      const cy = GROUND_Y - 46;
+      ctx.fillStyle = '#5C1B1B';
+      ctx.strokeStyle = '#D97706';
+      ctx.lineWidth = 3;
+      ctx.beginPath();
+      ctx.moveTo(cx - 64, GROUND_Y - 18);
+      ctx.lineTo(cx - 48, cy - 28);
+      ctx.lineTo(cx + 36, cy - 28);
+      ctx.lineTo(cx + 58, GROUND_Y - 18);
+      ctx.closePath();
+      ctx.fill();
+      ctx.stroke();
+
+      // Gold trim studs on naval carriage
+      ctx.fillStyle = '#F59E0B';
+      for (let s = -34; s <= 26; s += 20) {
+        ctx.beginPath();
+        ctx.arc(cx + s, cy - 16, 4.2, 0, Math.PI * 2);
+        ctx.fill();
+      }
+    } else {
+      // LEGO Golden Dragon Catapult — Articulated Throwing Arm behind frame!
+      const cup = this.getCatapultCupPos(state);
+
+      // Glowing elemental tension band stretching from front prow to throwing arm
+      if (state.isAiming) {
+        this.drawEnergyBand(
+          ctx,
+          LAUNCHER_X + 54,
+          GROUND_Y - 68,
+          cup.x,
+          cup.y,
+          activeCfg.primaryColor,
+          activeCfg.secondaryColor,
+          timeSec
+        );
+      }
+
+      // Launch whip afterimage arc
+      if (state.launchFlashTimer > 0) {
+        ctx.save();
+        ctx.strokeStyle = activeCfg.primaryColor;
+        ctx.globalAlpha = state.launchFlashTimer * 1.6;
+        ctx.lineWidth = 10;
+        ctx.lineCap = 'round';
+        ctx.beginPath();
+        ctx.arc(cup.pivotX, cup.pivotY, 94, -2.75, -0.75);
+        ctx.stroke();
+        ctx.restore();
+      }
+
+      // Brick-built dark-timber & gold catapult arm
+      ctx.save();
+      ctx.translate(cup.pivotX, cup.pivotY);
+      ctx.rotate(cup.armAngle);
+      ctx.fillStyle = '#6B3418';
+      ctx.strokeStyle = '#F59E0B';
+      ctx.lineWidth = 2.5;
+      ctx.beginPath();
+      ctx.roundRect(-12, -8, 108, 16, 5);
+      ctx.fill();
+      ctx.stroke();
+
+      // LEGO Technic gold rivets along arm
+      ctx.fillStyle = '#FACC15';
+      for (let rx = 14; rx <= 74; rx += 20) {
+        ctx.beginPath();
+        ctx.arc(rx, 0, 3.2, 0, Math.PI * 2);
+        ctx.fill();
+      }
+
+      // Sculpted golden dragon launcher cup at arm tip
+      ctx.fillStyle = '#D97706';
+      ctx.strokeStyle = '#FEF08A';
+      ctx.lineWidth = 2.5;
+      ctx.beginPath();
+      ctx.arc(96, -8, 24, 0.15, Math.PI - 0.15);
+      ctx.closePath();
+      ctx.fill();
+      ctx.stroke();
+      ctx.restore();
+
+      // Also draw a subtle aim pull handle indicator when dragging
+      if (state.isAiming && state.pullPoint) {
+        ctx.strokeStyle = `${activeCfg.primaryColor}88`;
+        ctx.lineWidth = 2.5;
+        ctx.setLineDash([6, 6]);
+        ctx.beginPath();
+        ctx.moveTo(cup.x, cup.y);
+        ctx.lineTo(state.pullPoint.x, state.pullPoint.y);
+        ctx.stroke();
+        ctx.setLineDash([]);
+      }
     }
     ctx.restore();
+  }
+
+  private drawLoadedNinjaInLauncher(
+    ctx: CanvasRenderingContext2D,
+    state: RenderState,
+    style: LauncherStyle,
+    timeSec: number
+  ): void {
+    const ninja = state.activeNinja;
+    if (!ninja) return;
+    const cfg = NINJA_CONFIGS[ninja];
+    const { ratio, aimAngle } = this.getPullMetrics(state);
+
+    if (style === 'spinner') {
+      // Ninja sits squarely inside the glowing LEGO Spinner Pod cradle, revving up in a charging vortex!
+      const jitter = state.isAiming ? Math.sin(timeSec * 42) * ratio * 3.5 : 0;
+      const nx = LAUNCHER_X + jitter;
+      const ny = GROUND_Y - 104 - Math.sin(timeSec * 5) * (state.isAiming ? 1.5 : 3.5);
+      const tilt = state.isAiming ? Math.sin(timeSec * (12 + ratio * 28)) * (0.08 + ratio * 0.22) : 0;
+
+      if (state.isAiming && ratio > 0.08) {
+        ctx.save();
+        ctx.translate(nx, ny + 8);
+        this.drawSpinjitzuTornadoLayer(
+          ctx,
+          cfg.primaryColor,
+          cfg.secondaryColor,
+          cfg.tertiaryColor,
+          0.35 + ratio * 0.52,
+          timeSec * (1 + ratio * 1.4),
+          true
+        );
+        ctx.restore();
+      }
+      this.drawLoadedNinja(ctx, ninja, nx, ny, state.sprites, timeSec, state.isAiming, tilt);
+      if (state.isAiming && ratio > 0.08) {
+        ctx.save();
+        ctx.translate(nx, ny + 8);
+        this.drawSpinjitzuTornadoLayer(
+          ctx,
+          cfg.primaryColor,
+          cfg.secondaryColor,
+          cfg.tertiaryColor,
+          0.35 + ratio * 0.52,
+          timeSec * (1 + ratio * 1.4),
+          false
+        );
+        ctx.restore();
+      }
+    } else if (style === 'cannon') {
+      // Ninja stands heroically peeking above/inside the Destiny's Bounty Dragon Cannon breech, ready to fire!
+      const pivotX = LAUNCHER_X - 24;
+      const pivotY = GROUND_Y - 82;
+      const recoil = state.isAiming ? ratio * 14 : 0;
+      const nx = pivotX + Math.cos(aimAngle) * (16 - recoil) - Math.sin(aimAngle) * 28;
+      const ny = pivotY + Math.sin(aimAngle) * (16 - recoil) + Math.cos(aimAngle) * -28;
+      this.drawLoadedNinja(ctx, ninja, nx, ny, state.sprites, timeSec, state.isAiming, aimAngle * 0.35);
+    } else {
+      // Ninja sits snugly inside the Golden Dragon Catapult cup!
+      const cup = this.getCatapultCupPos(state);
+      const nx = cup.x;
+      const ny = cup.y - 18;
+      this.drawLoadedNinja(ctx, ninja, nx, ny, state.sprites, timeSec, state.isAiming, (cup.armAngle + 2.2) * 0.5);
+    }
   }
 
   private drawLauncherFront(
     ctx: CanvasRenderingContext2D,
     state: RenderState,
+    style: LauncherStyle,
     theme: RealmTheme,
     timeSec: number
   ): void {
+    const { ratio, aimAngle } = this.getPullMetrics(state);
+    const activeCfg = state.activeNinja ? NINJA_CONFIGS[state.activeNinja] : NINJA_CONFIGS['golden-lloyd'];
+
     ctx.save();
-    // Front elastic energy tether
-    if (state.isAiming && state.pullPoint && state.activeNinja) {
-      const cfg = NINJA_CONFIGS[state.activeNinja];
-      this.drawEnergyBand(
-        ctx,
-        LAUNCHER_X - 18,
-        LAUNCHER_Y - 10,
-        state.pullPoint.x,
-        state.pullPoint.y,
-        cfg.primaryColor,
-        cfg.secondaryColor,
-        timeSec
-      );
-    }
+    if (style === 'spinner') {
+      // LEGO Ripcord T-Handle grip right under the player's finger/cursor when dragging!
+      if (state.isAiming && state.pullPoint) {
+        const px = state.pullPoint.x;
+        const py = state.pullPoint.y;
+        const ang = Math.atan2(GROUND_Y - 74 - py, LAUNCHER_X - 66 - px);
+        ctx.save();
+        ctx.translate(px, py);
+        ctx.rotate(ang);
+        ctx.fillStyle = '#DC2626';
+        ctx.strokeStyle = '#FACC15';
+        ctx.lineWidth = 3;
+        ctx.beginPath();
+        ctx.roundRect(-14, -22, 16, 44, 6);
+        ctx.fill();
+        ctx.stroke();
+        ctx.fillStyle = '#FEF08A';
+        ctx.beginPath();
+        ctx.arc(-6, 0, 5, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.restore();
+      }
 
-    // Front golden dragon prong
-    ctx.strokeStyle = '#F59E0B';
-    ctx.lineWidth = 13;
-    ctx.lineCap = 'round';
-    ctx.beginPath();
-    ctx.moveTo(LAUNCHER_X - 2, LAUNCHER_Y + 34);
-    ctx.quadraticCurveTo(LAUNCHER_X - 24, LAUNCHER_Y + 14, LAUNCHER_X - 18, LAUNCHER_Y - 10);
-    ctx.stroke();
+      // Launch energy flash ring from Spinner Pod!
+      if (state.launchFlashTimer > 0) {
+        const t = 1 - state.launchFlashTimer / 0.45;
+        ctx.strokeStyle = activeCfg.primaryColor;
+        ctx.globalAlpha = Math.max(0, 1 - t);
+        ctx.lineWidth = 7 * (1 - t) + 2;
+        ctx.beginPath();
+        ctx.ellipse(LAUNCHER_X, GROUND_Y - 82, 42 + t * 65, 16 + t * 24, 0, 0, Math.PI * 2);
+        ctx.stroke();
+        ctx.globalAlpha = 1;
+      }
 
-    // Dragon crest collar
-    ctx.fillStyle = '#DC2626';
-    ctx.strokeStyle = '#FDE047';
-    ctx.lineWidth = 2.5;
-    ctx.beginPath();
-    ctx.roundRect(LAUNCHER_X - 16, LAUNCHER_Y + 26, 32, 18, 6);
-    ctx.fill();
-    ctx.stroke();
+      // Festive Christmas holly wreath accent on Level 10 Spinner Pod!
+      if (theme === 'christmas') {
+        ctx.strokeStyle = '#15803D';
+        ctx.lineWidth = 6;
+        ctx.beginPath();
+        ctx.arc(LAUNCHER_X + 64, GROUND_Y - 38, 12, 0, Math.PI * 2);
+        ctx.stroke();
+        ctx.fillStyle = '#EF4444';
+        ctx.beginPath();
+        ctx.arc(LAUNCHER_X + 64, GROUND_Y - 50, 4, 0, Math.PI * 2);
+        ctx.arc(LAUNCHER_X + 70, GROUND_Y - 46, 3.5, 0, Math.PI * 2);
+        ctx.fill();
+      }
+    } else if (style === 'cannon') {
+      // Pivoting Destiny's Bounty LEGO Dragon-Head Energy Cannon Barrel!
+      const pivotX = LAUNCHER_X - 24;
+      const pivotY = GROUND_Y - 82;
+      const clampedAngle = Math.max(-1.22, Math.min(0.28, aimAngle));
+      const kickback =
+        state.launchFlashTimer > 0
+          ? Math.sin((state.launchFlashTimer / 0.45) * Math.PI) * 20
+          : state.isAiming
+            ? ratio * 15
+            : 0;
 
-    // Front glowing gem
-    ctx.fillStyle = theme === 'christmas' ? '#EF4444' : '#FDE047';
-    ctx.beginPath();
-    ctx.arc(LAUNCHER_X - 18, LAUNCHER_Y - 10, 7.5, 0, Math.PI * 2);
-    ctx.fill();
+      ctx.save();
+      ctx.translate(pivotX, pivotY);
+      ctx.rotate(clampedAngle);
 
-    // Christmas holly wreath accent on the launcher!
-    if (theme === 'christmas') {
-      ctx.strokeStyle = '#15803D';
-      ctx.lineWidth = 5;
-      ctx.beginPath();
-      ctx.arc(LAUNCHER_X, LAUNCHER_Y + 35, 10, 0, Math.PI * 2);
-      ctx.stroke();
-      ctx.fillStyle = '#EF4444';
-      ctx.beginPath();
-      ctx.arc(LAUNCHER_X, LAUNCHER_Y + 25, 3.5, 0, Math.PI * 2);
-      ctx.fill();
+      // Glowing Source Energy Charge Core inside the open Dragon Jaws!
+      const muzzleX = 112 - kickback;
+      if (state.isAiming && ratio > 0.05) {
+        const orbR = 12 + ratio * 24 + Math.sin(timeSec * 24) * 3;
+        const rg = ctx.createRadialGradient(muzzleX, 0, 2, muzzleX, 0, orbR);
+        rg.addColorStop(0, '#FFFFFF');
+        rg.addColorStop(0.45, activeCfg.primaryColor);
+        rg.addColorStop(1, 'rgba(0,0,0,0)');
+        ctx.fillStyle = rg;
+        ctx.beginPath();
+        ctx.arc(muzzleX, 0, orbR, 0, Math.PI * 2);
+        ctx.fill();
+      }
+
+      // Draw the photorealistic LEGO Destiny's Bounty Dragon Cannon sprite!
+      this.drawSpriteCentered(ctx, state.sprites, 'launcher-cannon', 28 - kickback, 0, 224, 68, 0);
+
+      // Dramatic Dragon-Fire Muzzle Blast on Launch!
+      if (state.launchFlashTimer > 0) {
+        const f = state.launchFlashTimer / 0.45;
+        const blastR = 26 + (1 - f) * 58;
+        const bg = ctx.createRadialGradient(muzzleX + 18, 0, 4, muzzleX + 18, 0, blastR);
+        bg.addColorStop(0, `rgba(255, 255, 230, ${f})`);
+        bg.addColorStop(0.4, `rgba(255, 165, 0, ${f * 0.85})`);
+        bg.addColorStop(1, 'rgba(239, 68, 68, 0)');
+        ctx.fillStyle = bg;
+        ctx.beginPath();
+        ctx.arc(muzzleX + 18, 0, blastR, 0, Math.PI * 2);
+        ctx.fill();
+      }
+      ctx.restore();
+
+      // Chunky front LEGO spoked naval wheels on carriage
+      for (const wx of [LAUNCHER_X - 58, LAUNCHER_X + 14]) {
+        const wy = GROUND_Y - 22;
+        ctx.fillStyle = '#1E293B';
+        ctx.strokeStyle = '#F59E0B';
+        ctx.lineWidth = 4;
+        ctx.beginPath();
+        ctx.arc(wx, wy, 20, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.stroke();
+        ctx.fillStyle = '#FACC15';
+        ctx.beginPath();
+        ctx.arc(wx, wy, 6, 0, Math.PI * 2);
+        ctx.fill();
+      }
+
+      // Subtle drag power ring at player's cursor while aiming Cannon
+      if (state.isAiming && state.pullPoint) {
+        ctx.strokeStyle = activeCfg.primaryColor;
+        ctx.lineWidth = 3;
+        ctx.beginPath();
+        ctx.arc(state.pullPoint.x, state.pullPoint.y, 14, 0, Math.PI * 2);
+        ctx.stroke();
+      }
+    } else {
+      // Foreground LEGO Golden Dragon Catapult Siege Frame!
+      this.drawSpriteCentered(ctx, state.sprites, 'launcher-catapult', LAUNCHER_X, GROUND_Y - 64, 198, 132, 0);
+
+      // Subtle glowing power anchor when dragging Catapult
+      if (state.isAiming && state.pullPoint) {
+        ctx.fillStyle = activeCfg.primaryColor;
+        ctx.globalAlpha = 0.85;
+        ctx.beginPath();
+        ctx.arc(state.pullPoint.x, state.pullPoint.y, 10, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.globalAlpha = 1;
+      }
     }
     ctx.restore();
   }
@@ -796,7 +1101,7 @@ export class GameRenderer {
     timeSec: number
   ): void {
     queue.forEach((ninjaType, idx) => {
-      const x = LAUNCHER_X - 78 - idx * 62;
+      const x = LAUNCHER_X - 142 - idx * 60;
       const bounce = Math.abs(Math.sin(timeSec * 3.2 + idx * 1.1)) * 5;
       const y = GROUND_Y - 34 - bounce;
       this.drawSpriteCentered(ctx, sprites, NINJA_CONFIGS[ninjaType].spriteKey, x, y, 64, 68, 0);
@@ -810,11 +1115,11 @@ export class GameRenderer {
     y: number,
     sprites: SpriteAtlas,
     timeSec: number,
-    isAiming: boolean
+    isAiming: boolean,
+    tilt = 0
   ): void {
     const cfg = NINJA_CONFIGS[ninja];
     ctx.save();
-    // Glowing elemental aura behind loaded ninja
     const pulse = isAiming ? 34 + Math.sin(timeSec * 14) * 4 : 28 + Math.sin(timeSec * 5) * 3;
     const rg = ctx.createRadialGradient(x, y, 6, x, y, pulse);
     rg.addColorStop(0, cfg.glowColor);
@@ -824,7 +1129,6 @@ export class GameRenderer {
     ctx.arc(x, y, pulse, 0, Math.PI * 2);
     ctx.fill();
 
-    const tilt = isAiming ? Math.atan2(LAUNCHER_Y - y, LAUNCHER_X - x) * 0.25 : 0;
     this.drawSpriteCentered(ctx, sprites, cfg.spriteKey, x, y, 70, 76, tilt);
     ctx.restore();
   }

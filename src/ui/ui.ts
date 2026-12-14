@@ -13,6 +13,12 @@ const THEME_LABELS: Record<string, string> = {
   christmas: 'Christmas Special',
 };
 
+const LAUNCHER_LABELS: Record<string, string> = {
+  spinner: 'Spinjitzu Spinner',
+  cannon: 'Dragon Cannon',
+  catapult: 'Dragon Catapult',
+};
+
 function renderStarsHtml(earned: number, large = false): string {
   const cls = large ? 'star-icon star-lg' : 'star-icon';
   return [1, 2, 3]
@@ -46,6 +52,7 @@ export class GameUI {
       snap.canTriggerAbility,
       snap.abilityUsed,
       snap.muted,
+      snap.musicEnabled,
       snap.starsEarned,
     ].join('|');
 
@@ -118,12 +125,15 @@ export class GameUI {
     `;
 
     this.root.querySelector('#btn-play-now')?.addEventListener('click', () => {
+      this.game.unlockAudio();
       this.game.startLevel(1);
     });
     this.root.querySelector('#btn-level-select')?.addEventListener('click', () => {
+      this.game.unlockAudio();
       this.game.openLevelSelect();
     });
     this.root.querySelector('#btn-christmas')?.addEventListener('click', () => {
+      this.game.unlockAudio();
       this.game.startLevel(10);
     });
   }
@@ -142,6 +152,7 @@ export class GameUI {
           </div>
           <div class="level-card-name">${lvl.name}</div>
           <div class="level-card-sub">${lvl.subtitle}</div>
+          <div class="launcher-chip">${LAUNCHER_LABELS[lvl.launcher] ?? lvl.launcher}</div>
           <div class="level-card-stars">${renderStarsHtml(stars)}</div>
           ${prog?.highScore ? `<div class="level-card-score">Best: ${prog.highScore.toLocaleString()}</div>` : '<div class="level-card-score muted">Ready to Launch</div>'}
         </button>
@@ -266,9 +277,10 @@ export class GameUI {
           <button class="hud-btn" id="hud-levels" title="Level Select">Levels</button>
           <button class="hud-btn" id="hud-restart" title="Restart (R)">&#8635; Retry</button>
           <button class="hud-btn" id="hud-view" title="Reset Camera">View</button>
-          <button class="hud-btn" id="hud-mute" title="Toggle Sound">${snap.muted ? 'Sound Off' : 'Sound On'}</button>
+          <button class="hud-btn ${snap.musicEnabled ? 'active-toggle' : ''}" id="hud-music" title="Toggle Ninjago Music">&#9835; ${snap.musicEnabled ? 'Music On' : 'Music Off'}</button>
+          <button class="hud-btn" id="hud-mute" title="Toggle Sound & Voices">${snap.muted ? 'SFX Off' : 'SFX On'}</button>
           <div class="level-pill ${isXmas ? 'xmas' : ''}">
-            ${isXmas ? '&#127876; ' : ''}LVL ${snap.level.id}: ${snap.level.name}
+            ${isXmas ? '&#127876; ' : ''}LVL ${snap.level.id}: ${snap.level.name} &bull; ${LAUNCHER_LABELS[snap.level.launcher]}
           </div>
         </div>
 
@@ -304,6 +316,9 @@ export class GameUI {
     });
     this.root.querySelector('#hud-view')?.addEventListener('click', () => {
       this.game.resetCameraView();
+    });
+    this.root.querySelector('#hud-music')?.addEventListener('click', () => {
+      this.game.toggleMusic();
     });
     this.root.querySelector('#hud-mute')?.addEventListener('click', () => {
       this.game.toggleMute();
