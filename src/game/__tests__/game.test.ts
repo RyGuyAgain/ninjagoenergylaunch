@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { LEVELS } from '../../levels/levels';
 import { LAUNCHER_X, LAUNCHER_Y, MAX_PULL_RADIUS } from '../constants';
 import { clampPullPoint, computeLaunchVector, predictTrajectory } from '../launcher';
+import { getTrackForLevel, LEVEL_TRACKS } from '../music';
 import { PhysicsWorld } from '../physics';
 import { computeStarRating } from '../storage';
 
@@ -36,6 +37,12 @@ describe('Ninjago: Energy Launch — MVP Requirements & Levels', () => {
     expect(launchers.has('spinner')).toBe(true);
     expect(launchers.has('cannon')).toBe(true);
     expect(launchers.has('catapult')).toBe(true);
+  });
+
+  it('assigns a unique music track to every single level 1..10', () => {
+    const titles = new Set(LEVELS.map((l) => getTrackForLevel(l.id).title));
+    expect(Object.keys(LEVEL_TRACKS)).toHaveLength(10);
+    expect(titles.size).toBe(10);
   });
 
   it('uses only Elemental Monsters from the show as enemies', () => {
@@ -153,7 +160,7 @@ describe('Launcher, Abilities & Scoring', () => {
     expect(chargedCount).toBeGreaterThan(0);
   });
 
-  it('supports Golden Lloyd Dragon Tornado & Rising Dragon Dive Spinjitzu moves', () => {
+  it('supports Golden Lloyd Dragon Tornado & Dragon Form Swoop targeting bad guys', () => {
     const w1 = new PhysicsWorld();
     w1.loadLevel(LEVELS[0]);
     for (let i = 0; i < 75; i++) w1.step();
@@ -173,15 +180,17 @@ describe('Launcher, Abilities & Scoring', () => {
     });
     w2.loadLevel(LEVELS[0]);
     for (let i = 0; i < 75; i++) w2.step();
-    const p2 = w2.launchProjectile('golden-lloyd', 1160, 260, 8, -2);
+    const p2 = w2.launchProjectile('golden-lloyd', 920, 260, 10, -2);
     expect(w2.triggerAbility('rising-dragon')).toBe(true);
-    expect(p2.body.velocity.y).toBeGreaterThan(20);
-    expect(p2.pendingDiveSlam).toBe(true);
-    for (let i = 0; i < 40; i++) w2.step();
+    expect(p2.dragonForm).toBe(true);
+    expect(p2.swoopPhase).toBe('flare');
+    expect(p2.swoopTargetId).not.toBeNull();
+    // Step through flare (220ms) + homing swoop dive into the Elemental Monsters
+    for (let i = 0; i < 70; i++) w2.step();
     expect(diveFired).toBe(true);
   });
 
-  it('supports Arin Cyclone Spin & Golden Katana Burst Spinjitzu moves', () => {
+  it('supports Arin Cyclone Spin, Golden Katana Burst & Dragon Form Swoop', () => {
     const w1 = new PhysicsWorld();
     w1.loadLevel(LEVELS[1]);
     for (let i = 0; i < 75; i++) w1.step();
@@ -196,6 +205,21 @@ describe('Launcher, Abilities & Scoring', () => {
     w2.launchProjectile('arin', 820, 400, 14, -2);
     expect(w2.triggerAbility('spinjitzu-scatter')).toBe(true);
     expect(w2.subProjectiles).toHaveLength(3);
+
+    let arinDiveFired = false;
+    const w3 = new PhysicsWorld({
+      onDiveImpact: () => {
+        arinDiveFired = true;
+      },
+    });
+    w3.loadLevel(LEVELS[1]);
+    for (let i = 0; i < 75; i++) w3.step();
+    const p3 = w3.launchProjectile('arin', 980, 240, 10, -1);
+    expect(w3.triggerAbility('arin-dragon-swoop')).toBe(true);
+    expect(p3.dragonForm).toBe(true);
+    expect(p3.swoopTargetId).not.toBeNull();
+    for (let i = 0; i < 75; i++) w3.step();
+    expect(arinDiveFired).toBe(true);
   });
 
   it('computes 1–3 Golden Star ratings accurately', () => {

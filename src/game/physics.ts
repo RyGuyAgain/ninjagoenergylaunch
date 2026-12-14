@@ -59,6 +59,11 @@ export interface ProjectileEntity {
   abilityActiveTimer: number;
   tornadoTimer: number;
   tornadoTickMs: number;
+  dragonForm: boolean;
+  swoopPhase: 'none' | 'flare' | 'dive' | 'done';
+  swoopTimerMs: number;
+  swoopTargetId: number | null;
+  swoopTargetPos: { x: number; y: number } | null;
   pendingDiveSlam: boolean;
   hasCollided: boolean;
   timeSinceFirstCollisionMs: number;
@@ -288,6 +293,11 @@ export class PhysicsWorld {
       abilityActiveTimer: 0,
       tornadoTimer: 0,
       tornadoTickMs: 0,
+      dragonForm: false,
+      swoopPhase: 'none',
+      swoopTimerMs: 0,
+      swoopTargetId: null,
+      swoopTargetPos: null,
       pendingDiveSlam: false,
       hasCollided: false,
       timeSinceFirstCollisionMs: 0,
@@ -366,15 +376,26 @@ export class PhysicsWorld {
       return true;
     }
 
-    if (move === 'rising-dragon') {
-      // RISING DRAGON DIVE: Meteor-slam straight down + golden quake shockwave on impact!
-      proj.abilityActiveTimer = 1.8;
+    if (move === 'rising-dragon' || move === 'arin-dragon-swoop') {
+      // DRAGON FORM SWOOP: Transform into full LEGO Ninjago Dragon Form, flare wings, lock onto nearest bad guy & swoop straight at them!
+      proj.dragonForm = true;
+      proj.abilityActiveTimer = 2.6;
+      proj.swoopPhase = 'flare';
+      proj.swoopTimerMs = 0;
       proj.pendingDiveSlam = true;
+
+      const target = this.findBestSwoopTarget(pos.x, pos.y);
+      proj.swoopTargetId = target?.id ?? null;
+      proj.swoopTargetPos = target
+        ? { x: target.body.position.x, y: target.body.position.y }
+        : { x: pos.x + 220, y: GROUND_Y - 60 };
+
+      // Majestic brief upward wing flare before swooping into the bad guys!
       Matter.Body.setVelocity(proj.body, {
-        x: vel.x * 0.22,
-        y: 28.5,
+        x: Math.max(vel.x * 0.45, 3.5),
+        y: -6.8,
       });
-      Matter.Body.setAngularVelocity(proj.body, 0.9);
+      Matter.Body.setAngularVelocity(proj.body, 0);
       this.callbacks.onAbilityTriggered?.(proj.type, move, pos.x, pos.y, []);
       return true;
     }
@@ -497,6 +518,9 @@ export class PhysicsWorld {
           this.applyTornadoPulse(proj);
         }
       }
+      if (proj.swoopPhase === 'flare' || proj.swoopPhase === 'dive') {
+        this.stepDragonSwoop(proj);
+      }
     }
 
     // Update Arin's spinning Katana sub-projectiles
@@ -542,6 +566,88 @@ export class PhysicsWorld {
     }
 
     this.cullOutOfBounds();
+  }
+
+  private findBestSwoopTarget(px: number, py: number): MonsterEntity | null {
+    const alive = this.monsters.filter((m) => !m.destroyed);
+    if (alive.length === 0) return null;
+    // Prefer closest Elemental Monster ahead of or near the ninja!
+    let best = alive[0];
+    let bestScore = Infinity;
+    for (const m of alive) {
+      const dx = m.body.position.x - px;
+      const dy = m.body.position.y - py;
+      const dist = Math.hypot(dx, dy);
+      // Slight preference for monsters ahead of the ninja & Bosses
+      const penalty = dx < -80 ? 220 : 0;
+      const bossBonus = m.type === 'mutation' ? -60 : 0;
+      const score = dist + penalty + bossBonus;
+      if (score < bestScore) {
+        bestScore = score;
+        best = m;
+      }
+    }
+    return best;
+  }
+
+  private stepDragonSwoop(proj: ProjectileEntity): void {
+    proj.swoopTimerMs += FIXED_DT;
+
+    // Refresh live target position if target monster is still alive
+    let liveTarget = this.monsters.find((m) => m.id === proj.swoopTargetId && !m.destroyed);
+    if (!liveTarget) {
+      liveTarget = this.findBestSwoopTarget(proj.body.position.x, proj.body.position.y) ?? undefined;
+      if (liveTarget) {
+        proj.swoopTargetId = liveTarget.id;
+      }
+    }
+    if (liveTarget) {
+      proj.swoopTargetPos = { x: liveTarget.body.position.x, y: liveTarget.body.position.y };
+    }
+
+    if (proj.swoopPhase === 'flare') {
+      // Hover/flare upward briefly (220ms) as Dragon wings unfurl!
+      Matter.Body.setAngularVelocity(proj.body, 0);
+      if (proj.swoopTimerMs >= 220) {
+        proj.swoopPhase = 'dive';
+        proj.swoopTimerMs = 0;
+        const target = proj.swoopTargetPos ?? { x: proj.body.position.x + 220, y: GROUND_Y - 50 };
+        const dx = target.x - proj.body.position.x;
+        const dy = target.y - proj.body.position.y;
+        const dist = Math.hypot(dx, dy) || 1;
+        const diveSpeed = 27.5;
+        Matter.Body.setVelocity(proj.body, {
+          x: (dx / dist) * diveSpeed,
+          y: (dy / dist) * diveSpeed,
+        });
+      }
+      return;
+    }
+
+    // Active homing Dragon Swoop Dive toward the Elemental Monster!
+    if (proj.swoopPhase === 'dive') {
+      if (proj.swoopTimerMs > 1350 || !proj.pendingDiveSlam) {
+        proj.swoopPhase = 'done';
+        return;
+      }
+      const target = proj.swoopTargetPos;
+      if (target) {
+        const dx = target.x - proj.body.position.x;
+        const dy = target.y - proj.body.position.y;
+        const dist = Math.hypot(dx, dy) || 1;
+        const desiredSpeed = 27.5;
+        const desVx = (dx / dist) * desiredSpeed;
+        const desVy = (dy / dist) * desiredSpeed;
+        // Smooth aggressive aerodynamic steering right into the bad guy!
+        const cur = proj.body.velocity;
+        const steer = 0.26;
+        Matter.Body.setVelocity(proj.body, {
+          x: cur.x + (desVx - cur.x) * steer,
+          y: cur.y + (desVy - cur.y) * steer,
+        });
+        Matter.Body.setAngularVelocity(proj.body, 0);
+      }
+    }
   }
 
   private applyTornadoPulse(proj: ProjectileEntity): void {
@@ -604,28 +710,30 @@ export class PhysicsWorld {
 
       if (entA?.kind === 'projectile') {
         entA.hasCollided = true;
-        if (entA.pendingDiveSlam) {
+        if (entA.pendingDiveSlam && entA.swoopPhase === 'dive') {
           entA.pendingDiveSlam = false;
+          entA.swoopPhase = 'done';
           this.pendingExplosions.push({
             x: a.position.x,
             y: a.position.y,
-            radius: 225,
-            maxDmg: 145,
-            force: 0.25,
+            radius: 245,
+            maxDmg: 162,
+            force: 0.27,
             isDive: true,
           });
         }
       }
       if (entB?.kind === 'projectile') {
         entB.hasCollided = true;
-        if (entB.pendingDiveSlam) {
+        if (entB.pendingDiveSlam && entB.swoopPhase === 'dive') {
           entB.pendingDiveSlam = false;
+          entB.swoopPhase = 'done';
           this.pendingExplosions.push({
             x: b.position.x,
             y: b.position.y,
-            radius: 225,
-            maxDmg: 145,
-            force: 0.25,
+            radius: 245,
+            maxDmg: 162,
+            force: 0.27,
             isDive: true,
           });
         }
@@ -665,7 +773,9 @@ export class PhysicsWorld {
     let multiplier = 1.0;
     if (other?.kind === 'projectile') {
       multiplier = other.type === 'golden-lloyd' ? 1.45 : 1.3;
-      if (other.abilityActiveTimer > 0) {
+      if (other.dragonForm) {
+        multiplier *= 2.25;
+      } else if (other.abilityActiveTimer > 0) {
         multiplier *= 1.75;
       }
     } else if (other?.kind === 'subprojectile') {
@@ -839,6 +949,7 @@ export class PhysicsWorld {
   isProjectileStopped(): boolean {
     if (!this.projectile) return true;
     if (this.projectile.tornadoTimer > 0) return false;
+    if (this.projectile.swoopPhase === 'flare' || this.projectile.swoopPhase === 'dive') return false;
     const p = this.projectile.body.position;
     if (p.x < -160 || p.x > this.level.worldWidth + 160 || p.y > WORLD_HEIGHT + 120) {
       return true;

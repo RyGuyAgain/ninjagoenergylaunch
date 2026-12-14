@@ -118,9 +118,14 @@ export class GameRenderer {
       this.drawBlock(ctx, block, theme, timeSec);
     }
 
-    // 11. Elemental Monsters
+    // 11. Elemental Monsters (plus Dragon Swoop lock-on reticle if targeted!)
+    const lockedTargetId =
+      physics.projectile?.dragonForm &&
+      (physics.projectile.swoopPhase === 'flare' || physics.projectile.swoopPhase === 'dive')
+        ? physics.projectile.swoopTargetId
+        : null;
     for (const monster of physics.monsters) {
-      this.drawMonster(ctx, monster, state.sprites, timeSec);
+      this.drawMonster(ctx, monster, state.sprites, timeSec, monster.id === lockedTargetId);
     }
 
     // 12. Flying Ninja Projectile (with Spinjitzu Tornado!) & Katana Orbs
@@ -1143,44 +1148,53 @@ export class GameRenderer {
     const { x, y } = proj.body.position;
     const powered = proj.abilityActiveTimer > 0;
     const isTornado = proj.tornadoTimer > 0;
-    const isDive = proj.pendingDiveSlam;
+    const isDragon = proj.dragonForm;
+    const isSwooping = proj.swoopPhase === 'flare' || proj.swoopPhase === 'dive';
 
     ctx.save();
     ctx.translate(x, y);
 
-    // 1. Background Elemental Glow
-    const vortexRadius = isTornado
-      ? proj.radius * 3.1
-      : powered
-        ? proj.radius * 2.25
-        : proj.radius * 1.55;
-    const rg = ctx.createRadialGradient(0, 0, 6, 0, 0, vortexRadius);
+    // 1. Background Elemental / Dragon Aura
+    const vortexRadius = isDragon
+      ? proj.radius * 3.4
+      : isTornado
+        ? proj.radius * 3.1
+        : powered
+          ? proj.radius * 2.25
+          : proj.radius * 1.55;
+    const rg = ctx.createRadialGradient(0, 0, 8, 0, 0, vortexRadius);
     rg.addColorStop(0, cfg.glowColor);
-    rg.addColorStop(0.55, powered ? `${cfg.primaryColor}88` : 'rgba(255,255,255,0.22)');
+    rg.addColorStop(0.55, isDragon || powered ? `${cfg.primaryColor}99` : 'rgba(255,255,255,0.22)');
     rg.addColorStop(1, 'rgba(0,0,0,0)');
     ctx.fillStyle = rg;
     ctx.beginPath();
     ctx.arc(0, 0, vortexRadius, 0, Math.PI * 2);
     ctx.fill();
 
-    // 2. Blazing meteor plume during Golden Lloyd's Rising Dragon Dive!
-    if (isDive) {
-      const grad = ctx.createLinearGradient(0, -140, 0, 32);
-      grad.addColorStop(0, 'rgba(255, 215, 0, 0)');
-      grad.addColorStop(0.55, 'rgba(34, 197, 94, 0.55)');
-      grad.addColorStop(1, 'rgba(255, 215, 0, 0.92)');
-      ctx.fillStyle = grad;
+    // 2. Blazing Dragon-Wing Energy Comet Plume during Dragon Form Swoop!
+    if (isDragon && isSwooping) {
+      const velAngle = Math.atan2(proj.body.velocity.y, proj.body.velocity.x);
+      ctx.save();
+      ctx.rotate(velAngle);
+      const plumeGrad = ctx.createLinearGradient(-170, 0, 42, 0);
+      plumeGrad.addColorStop(0, 'rgba(255, 215, 0, 0)');
+      plumeGrad.addColorStop(0.5, `${cfg.secondaryColor}88`);
+      plumeGrad.addColorStop(1, `${cfg.primaryColor}EE`);
+      ctx.fillStyle = plumeGrad;
       ctx.beginPath();
-      ctx.moveTo(-36, -135);
-      ctx.lineTo(36, -135);
-      ctx.lineTo(18, 32);
-      ctx.lineTo(-18, 32);
+      ctx.moveTo(-165, -42);
+      ctx.lineTo(40, -18);
+      ctx.lineTo(54, 0);
+      ctx.lineTo(40, 18);
+      ctx.lineTo(-165, 42);
+      ctx.quadraticCurveTo(-95, 0, -165, -42);
       ctx.closePath();
       ctx.fill();
+      ctx.restore();
     }
 
-    // 3. Back layer of Iconic Ninjago Spinjitzu Tornado Funnel!
-    if (isTornado || powered) {
+    // 3. Back layer of Iconic Ninjago Spinjitzu Tornado Funnel (non-dragon moves)
+    if (!isDragon && (isTornado || powered)) {
       this.drawSpinjitzuTornadoLayer(
         ctx,
         cfg.primaryColor,
@@ -1192,13 +1206,30 @@ export class GameRenderer {
       );
     }
 
-    // 4. Draw the actual LEGO Minifigure Sprite inside the tornado!
-    const angle = isTornado ? Math.sin(timeSec * 28) * 0.28 : proj.body.angle;
-    const size = isTornado ? 78 : powered ? 82 : 72;
-    this.drawSpriteCentered(ctx, sprites, cfg.spriteKey, 0, 0, size, size * 1.06, angle);
+    // 4. Draw either the LEGO DRAGON FORM Sprite (with flapping crystal wings!) or Standard LEGO Minifig!
+    if (isDragon) {
+      const vx = proj.body.velocity.x;
+      const vy = proj.body.velocity.y;
+      const speed = Math.hypot(vx, vy);
+      const diveTilt =
+        isSwooping && speed > 1.5
+          ? Math.max(-0.85, Math.min(0.95, Math.atan2(vy, Math.abs(vx) + 4) * 0.72))
+          : proj.body.angle * 0.45;
+      const flipX = isSwooping && vx < -2 ? -1 : 1;
+      const wingFlap = isSwooping ? 1 + Math.sin(timeSec * 28) * 0.08 : 1;
 
-    // 5. Front swirling translucent Ninjago Spinjitzu Tornado ribbons wrapping around the minifig!
-    if (isTornado || powered) {
+      ctx.save();
+      ctx.scale(flipX * wingFlap, 1 / Math.sqrt(wingFlap));
+      this.drawSpriteCentered(ctx, sprites, cfg.dragonSpriteKey, 0, -4, 152, 122, diveTilt);
+      ctx.restore();
+    } else {
+      const angle = isTornado ? Math.sin(timeSec * 28) * 0.28 : proj.body.angle;
+      const size = isTornado ? 78 : powered ? 82 : 72;
+      this.drawSpriteCentered(ctx, sprites, cfg.spriteKey, 0, 0, size, size * 1.06, angle);
+    }
+
+    // 5. Front swirling translucent Ninjago Spinjitzu Tornado ribbons (non-dragon moves)
+    if (!isDragon && (isTornado || powered)) {
       this.drawSpinjitzuTornadoLayer(
         ctx,
         cfg.primaryColor,
@@ -1208,8 +1239,7 @@ export class GameRenderer {
         timeSec,
         false
       );
-    } else {
-      // Standard subtle spin rings during normal flight
+    } else if (!isDragon) {
       ctx.strokeStyle = cfg.primaryColor;
       ctx.lineWidth = 2.8;
       ctx.globalAlpha = 0.65;
@@ -1537,7 +1567,8 @@ export class GameRenderer {
     ctx: CanvasRenderingContext2D,
     monster: MonsterEntity,
     sprites: SpriteAtlas,
-    timeSec: number
+    timeSec: number,
+    isDragonTarget = false
   ): void {
     const cfg = MONSTER_CONFIGS[monster.type];
     const { x, y } = monster.body.position;
@@ -1574,6 +1605,22 @@ export class GameRenderer {
     }
 
     ctx.restore();
+
+    // Glowing Dragon Swoop Target Lock-On Reticle!
+    if (isDragonTarget) {
+      ctx.save();
+      ctx.translate(x, y);
+      ctx.rotate(timeSec * 4.5);
+      const r = monster.radius * 1.48 + Math.sin(timeSec * 16) * 4;
+      ctx.strokeStyle = '#FDE047';
+      ctx.lineWidth = 3.5;
+      ctx.setLineDash([12, 8]);
+      ctx.beginPath();
+      ctx.arc(0, 0, r, 0, Math.PI * 2);
+      ctx.stroke();
+      ctx.setLineDash([]);
+      ctx.restore();
+    }
 
     // Compact health bar above damaged monsters (or always on Boss)
     const hpRatio = Math.max(0, monster.hp / monster.maxHp);

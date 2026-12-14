@@ -53,6 +53,7 @@ export class GameUI {
       snap.abilityUsed,
       snap.muted,
       snap.musicEnabled,
+      snap.trackTitle,
       snap.starsEarned,
     ].join('|');
 
@@ -277,7 +278,7 @@ export class GameUI {
           <button class="hud-btn" id="hud-levels" title="Level Select">Levels</button>
           <button class="hud-btn" id="hud-restart" title="Restart (R)">&#8635; Retry</button>
           <button class="hud-btn" id="hud-view" title="Reset Camera">View</button>
-          <button class="hud-btn ${snap.musicEnabled ? 'active-toggle' : ''}" id="hud-music" title="Toggle Ninjago Music">&#9835; ${snap.musicEnabled ? 'Music On' : 'Music Off'}</button>
+          <button class="hud-btn ${snap.musicEnabled ? 'active-toggle' : ''}" id="hud-music" title="Now Playing: ${snap.trackTitle}">&#9835; ${snap.musicEnabled ? snap.trackTitle : 'Music Off'}</button>
           <button class="hud-btn" id="hud-mute" title="Toggle Sound & Voices">${snap.muted ? 'SFX Off' : 'SFX On'}</button>
           <div class="level-pill ${isXmas ? 'xmas' : ''}">
             ${isXmas ? '&#127876; ' : ''}LVL ${snap.level.id}: ${snap.level.name} &bull; ${LAUNCHER_LABELS[snap.level.launcher]}

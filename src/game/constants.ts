@@ -63,12 +63,12 @@ export const SPINJITZU_MOVES: Record<SpinjitzuMoveId, SpinjitzuMoveConfig> = {
     id: 'rising-dragon',
     ninja: 'golden-lloyd',
     keyHint: '3',
-    name: 'Rising Dragon Dive',
-    shortName: 'Dragon Dive',
-    bannerText: 'RISING DRAGON DIVE!',
-    desc: 'Meteor-slams straight down through roofs & triggers a golden quake on impact!',
+    name: 'Dragon Form Swoop',
+    shortName: 'Dragon Swoop',
+    bannerText: 'GOLDEN DRAGON FORM!!',
+    desc: 'Transforms Lloyd into Golden Dragon Form & swoops straight at the nearest Elemental Monster!',
     color: '#FDE047',
-    secondaryColor: '#34D399',
+    secondaryColor: '#22C55E',
   },
   'object-surge': {
     id: 'object-surge',
@@ -103,6 +103,17 @@ export const SPINJITZU_MOVES: Record<SpinjitzuMoveId, SpinjitzuMoveConfig> = {
     color: '#FACC15',
     secondaryColor: '#2563EB',
   },
+  'arin-dragon-swoop': {
+    id: 'arin-dragon-swoop',
+    ninja: 'arin',
+    keyHint: '4',
+    name: 'Dragon Form Swoop',
+    shortName: 'Dragon Swoop',
+    bannerText: 'RISING DRAGON FORM!!',
+    desc: 'Transforms Arin into Dragon Form with crystal wings & swoops straight at bad guys!',
+    color: '#FF7A00',
+    secondaryColor: '#38BDF8',
+  },
 };
 
 export interface NinjaConfig {
@@ -118,6 +129,7 @@ export interface NinjaConfig {
   tertiaryColor: string;
   glowColor: string;
   spriteKey: string;
+  dragonSpriteKey: string;
 }
 
 export const NINJA_CONFIGS: Record<NinjaType, NinjaConfig> = {
@@ -134,12 +146,13 @@ export const NINJA_CONFIGS: Record<NinjaType, NinjaConfig> = {
     tertiaryColor: '#FEF08A',
     glowColor: 'rgba(255, 215, 0, 0.72)',
     spriteKey: 'golden-lloyd',
+    dragonSpriteKey: 'golden-lloyd-dragon',
   },
   arin: {
     type: 'arin',
     name: 'Arin',
     title: 'Master of Object Spinjitzu',
-    moves: ['object-surge', 'tornado-whirl', 'spinjitzu-scatter'],
+    moves: ['object-surge', 'tornado-whirl', 'spinjitzu-scatter', 'arin-dragon-swoop'],
     radius: 24,
     density: 0.0032,
     restitution: 0.28,
@@ -148,6 +161,7 @@ export const NINJA_CONFIGS: Record<NinjaType, NinjaConfig> = {
     tertiaryColor: '#2563EB',
     glowColor: 'rgba(255, 138, 0, 0.74)',
     spriteKey: 'arin',
+    dragonSpriteKey: 'arin-dragon',
   },
 };
 

@@ -39,6 +39,7 @@ export interface HudSnapshot {
   abilityUsed: boolean;
   muted: boolean;
   musicEnabled: boolean;
+  trackTitle: string;
   saveData: SaveData;
 }
 
@@ -148,9 +149,9 @@ export class GameManager {
       onDiveImpact: (x, y, color, secondary) => {
         sound.playExplosion();
         this.effects.addShake(15, 0.4);
-        this.effects.addShockwave(x, y, 235, color, secondary, 16);
-        this.effects.spawnElementalBurst(x, y, color, secondary, 44);
-        this.effects.addFloatingText(x, y - 34, 'DRAGON QUAKE!', color, 1.3);
+        this.effects.addShockwave(x, y, 250, color, secondary, 16);
+        this.effects.spawnElementalBurst(x, y, color, secondary, 48);
+        this.effects.addFloatingText(x, y - 34, 'DRAGON STRIKE!!', color, 1.35);
       },
       onAbilityTriggered: (ninja, move, x, y, chargedBlocks) => {
         const moveCfg = SPINJITZU_MOVES[move];
@@ -214,7 +215,7 @@ export class GameManager {
     this.unlockAudio();
     const found = LEVELS.find((l) => l.id === levelId) ?? LEVELS[0];
     this.currentLevel = found;
-    music.setTheme(found.theme === 'christmas' ? 'christmas' : 'ninjago');
+    music.setLevelTrack(found.id);
     this.physics.loadLevel(found);
     this.effects.clear();
     this.camera.setWorldWidth(found.worldWidth);
@@ -365,7 +366,10 @@ export class GameManager {
         e.preventDefault();
         this.physics.triggerAbility(this.selectedMove);
       } else if (
-        (e.code === 'Digit1' || e.code === 'Digit2' || e.code === 'Digit3') &&
+        (e.code === 'Digit1' ||
+          e.code === 'Digit2' ||
+          e.code === 'Digit3' ||
+          e.code === 'Digit4') &&
         this.activeNinja &&
         !['menu', 'level-select', 'victory', 'defeat'].includes(this.phase)
       ) {
@@ -481,8 +485,8 @@ export class GameManager {
 
         this.physics.launchProjectile(ninja, origin.x, origin.y, launch.vx, launch.vy);
         sound.playLaunch(ninja, this.currentLevel.launcher);
-        this.effects.spawnElementalBurst(origin.x, origin.y, cfg.primaryColor, cfg.secondaryColor, 20);
-        this.effects.addFloatingText(origin.x + 12, origin.y - 46, 'NINJA-GO!!', cfg.primaryColor, 1.35);
+        this.effects.spawnElementalBurst(origin.x, origin.y, cfg.primaryColor, cfg.secondaryColor, 22);
+        this.effects.addFloatingText(origin.x + 14, origin.y - 46, 'NINJAAAAAGOOOOO!!!!', cfg.primaryColor, 1.35);
         if (this.currentLevel.launcher === 'cannon') {
           this.effects.addShake(6, 0.18);
         }
@@ -587,7 +591,10 @@ export class GameManager {
           this.trailTimer = 0;
           this.activeTrail.push({ x: pos.x, y: pos.y, r: 4.5, color: cfg.primaryColor });
         }
-        if (proj.body.speed > 2.5) {
+        if (proj.dragonForm && (proj.swoopPhase === 'flare' || proj.swoopPhase === 'dive')) {
+          this.effects.spawnSpinjitzuSpark(pos.x, pos.y, cfg.primaryColor, cfg.secondaryColor);
+          this.effects.spawnSpinjitzuSpark(pos.x, pos.y, cfg.secondaryColor, '#FFFFFF');
+        } else if (proj.body.speed > 2.5) {
           this.effects.spawnSpinjitzuSpark(pos.x, pos.y, cfg.primaryColor, cfg.secondaryColor);
         }
 
@@ -704,6 +711,7 @@ export class GameManager {
       abilityUsed: Boolean(this.physics.projectile?.abilityUsed),
       muted: sound.muted,
       musicEnabled: music.enabled,
+      trackTitle: music.getCurrentTrackTitle(),
       saveData: this.saveData,
     });
   }

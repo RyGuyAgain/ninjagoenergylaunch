@@ -29,8 +29,8 @@ class SoundEngine {
     }
     this.voicesLoading = true;
     const entries: Array<[NinjaType, string]> = [
-      ['golden-lloyd', './audio/lloyd-ninjago.mp3'],
-      ['arin', './audio/arin-ninjago.mp3'],
+      ['golden-lloyd', './audio/lloyd-ninjago.wav'],
+      ['arin', './audio/arin-ninjago.wav'],
     ];
 
     const ctx = this.ensureContext();
@@ -99,28 +99,19 @@ class SoundEngine {
         const now = ctx.currentTime;
         const src = ctx.createBufferSource();
         src.buffer = buf;
-        src.playbackRate.value = ninja === 'arin' ? 1.07 : 1.02;
+        src.playbackRate.value = 1.0;
 
-        // Slight energetic presence boost + subtle slapback echo so it punches above the music
+        // Slight energetic presence boost so the battle cry punches right over the soundtrack
         const eq = ctx.createBiquadFilter();
         eq.type = 'peaking';
-        eq.frequency.value = 2600;
-        eq.gain.value = 5.5;
+        eq.frequency.value = 2800;
+        eq.gain.value = 4.0;
 
         const gain = ctx.createGain();
-        gain.gain.value = 1.35;
+        gain.gain.value = 1.45;
 
         src.connect(eq).connect(gain).connect(ctx.destination);
         src.start(now);
-
-        // Quick 80ms heroic echo
-        const echoSrc = ctx.createBufferSource();
-        echoSrc.buffer = buf;
-        echoSrc.playbackRate.value = src.playbackRate.value;
-        const echoGain = ctx.createGain();
-        echoGain.gain.value = 0.24;
-        echoSrc.connect(echoGain).connect(ctx.destination);
-        echoSrc.start(now + 0.085);
         return;
       } else {
         // Trigger background load for next shot & fall back immediately for this shot
@@ -220,18 +211,51 @@ class SoundEngine {
       return;
     }
 
-    if (move === 'rising-dragon') {
-      const osc = ctx.createOscillator();
+    if (move === 'rising-dragon' || move === 'arin-dragon-swoop') {
+      // Majestic Ninjago Dragon Form Transformation + Fierce Dragon Roar + Swoop Whoosh!
+      const roar = ctx.createOscillator();
+      const roar2 = ctx.createOscillator();
+      const filter = ctx.createBiquadFilter();
       const gain = ctx.createGain();
-      osc.type = 'sawtooth';
-      osc.frequency.setValueAtTime(1180, now);
-      osc.frequency.exponentialRampToValueAtTime(140, now + 0.38);
-      gain.gain.setValueAtTime(0.15, now);
-      gain.gain.exponentialRampToValueAtTime(0.001, now + 0.42);
-      osc.connect(gain).connect(ctx.destination);
-      osc.start(now);
-      osc.stop(now + 0.44);
-      this.playNoiseBurst(0.35, 1400, 0.12);
+      roar.type = 'sawtooth';
+      roar2.type = 'square';
+      roar.frequency.setValueAtTime(ninja === 'golden-lloyd' ? 210 : 250, now);
+      roar.frequency.exponentialRampToValueAtTime(520, now + 0.16);
+      roar.frequency.exponentialRampToValueAtTime(115, now + 0.65);
+      roar2.frequency.setValueAtTime(ninja === 'golden-lloyd' ? 315 : 375, now);
+      roar2.frequency.exponentialRampToValueAtTime(155, now + 0.62);
+
+      filter.type = 'bandpass';
+      filter.frequency.setValueAtTime(950, now);
+      filter.frequency.exponentialRampToValueAtTime(2200, now + 0.22);
+      filter.frequency.exponentialRampToValueAtTime(550, now + 0.65);
+      filter.Q.value = 2.2;
+
+      gain.gain.setValueAtTime(0.01, now);
+      gain.gain.linearRampToValueAtTime(0.24, now + 0.08);
+      gain.gain.exponentialRampToValueAtTime(0.001, now + 0.68);
+      roar.connect(filter);
+      roar2.connect(filter);
+      filter.connect(gain).connect(ctx.destination);
+      roar.start(now);
+      roar2.start(now);
+      roar.stop(now + 0.7);
+      roar2.stop(now + 0.7);
+
+      // Shimmering crystal-wing unfurl chime
+      [587.33, 880, 1174.66].forEach((f, idx) => {
+        const c = ctx.createOscillator();
+        const cg = ctx.createGain();
+        c.type = 'triangle';
+        const t = now + idx * 0.04;
+        c.frequency.setValueAtTime(f, t);
+        cg.gain.setValueAtTime(0.09, t);
+        cg.gain.exponentialRampToValueAtTime(0.001, t + 0.28);
+        c.connect(cg).connect(ctx.destination);
+        c.start(t);
+        c.stop(t + 0.3);
+      });
+      this.playNoiseBurst(0.55, 1300, 0.17);
       return;
     }
 

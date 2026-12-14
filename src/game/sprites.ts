@@ -1,6 +1,8 @@
 export type SpriteKey =
   | 'golden-lloyd'
+  | 'golden-lloyd-dragon'
   | 'arin'
+  | 'arin-dragon'
   | 'monster-fire'
   | 'monster-ice'
   | 'monster-earth'
@@ -12,7 +14,9 @@ export type SpriteKey =
 
 const SPRITE_PATHS: Record<SpriteKey, string> = {
   'golden-lloyd': './sprites/golden-lloyd.png',
+  'golden-lloyd-dragon': './sprites/golden-lloyd-dragon.png',
   arin: './sprites/arin.png',
+  'arin-dragon': './sprites/arin-dragon.png',
   'monster-fire': './sprites/monster-fire.png',
   'monster-ice': './sprites/monster-ice.png',
   'monster-earth': './sprites/monster-earth.png',

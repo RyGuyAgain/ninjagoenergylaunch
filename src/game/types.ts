@@ -6,7 +6,8 @@ export type SpinjitzuMoveId =
   | 'rising-dragon'
   | 'object-surge'
   | 'tornado-whirl'
-  | 'spinjitzu-scatter';
+  | 'spinjitzu-scatter'
+  | 'arin-dragon-swoop';
 
 export type MonsterType = 'fire' | 'ice' | 'earth' | 'acid' | 'mutation';
 
